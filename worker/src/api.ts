@@ -202,8 +202,8 @@ async function bindGitHubCallbackToken(
 ) {
   if (!env.DB || !claims.jti || !claims.exp)
     throw new Error("OIDC replay binding unavailable");
-  if (!claims.run_id || claims.run_id !== runId)
-    throw new Error("OIDC workflow run ID mismatch");
+  if (!claims.run_id)
+    throw new Error("OIDC workflow run ID missing");
   const run = await env.DB.prepare(
     "SELECT github_workflow_run_id FROM runs WHERE id=?",
   ).bind(runId).first();
