@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "loadforge",
-      "database_id": "replace-me",
+      "database_id": "82f0b259-169c-4356-ad78-f2310c3fcc2a",
       "migrations_dir": "migrations",
     },
   ],
