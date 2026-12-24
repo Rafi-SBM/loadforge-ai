@@ -1,0 +1,101 @@
+.auth-page {
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+.back-link {
+  position: absolute;
+  top: 36px;
+  left: 32px;
+  color: var(--cream);
+  text-decoration: none;
+  font: 500 11px var(--font-mono);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.back-link:hover {
+  color: var(--orange);
+}
+
+.auth-card {
+  width: min(100%, 480px);
+  padding: 36px;
+  display: grid;
+  gap: 14px;
+}
+
+.auth-card .brand-mark {
+  margin-bottom: 4px;
+}
+
+.auth-card .label {
+  margin-top: 2px;
+}
+
+.auth-card h1 {
+  font-size: 42px;
+  margin: 0;
+}
+
+.auth-card p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.auth-button {
+  width: max-content;
+  margin-top: 8px;
+}
+
+.device-label {
+  font: 500 10px var(--font-mono);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-top: 8px;
+}
+
+.auth-card input,
+.add-project input {
+  background: rgba(14, 18, 16, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px 14px;
+  color: var(--cream);
+  font: 14px var(--font-mono);
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+.auth-card input {
+  font-size: 16px;
+  letter-spacing: 0.14em;
+}
+
+.auth-card input:focus,
+.add-project input:focus {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(232, 128, 82, 0.15);
+}
+
+.auth-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.device-status {
+  font-size: 13px;
+  color: #8fc99a;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(125, 195, 145, 0.08);
+  border: 1px solid rgba(125, 195, 145, 0.2);
+}
+
+.auth-card .error-copy {
+  margin-top: 4px;
+}

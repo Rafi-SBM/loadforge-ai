@@ -1,0 +1,2 @@
+scenario: db_pool
+fault: database connection pool is intentionally small

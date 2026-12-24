@@ -1,0 +1,2 @@
+scenario: redis_down
+fault: Redis dependency unavailable

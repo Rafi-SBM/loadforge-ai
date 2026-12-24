@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"test":"npm --prefix web test","test:python":"python3 -m pytest -q","build":"npm run build --prefix web"}}

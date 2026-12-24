@@ -1,0 +1,27 @@
+name: LoadForge bounded investigation
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {required: true, type: string}
+      scenario: {required: false, default: db_pool, type: string}
+      p95_ms: {required: false, default: '400', type: string}
+      max_error_rate: {required: false, default: '0.01', type: string}
+      max_rps: {required: false, default: '300', type: string}
+permissions: {contents: read, id-token: write}
+jobs:
+  investigate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LOADFORGE_CONTROL_URL: ${{ vars.LOADFORGE_CONTROL_URL }}
+      LOADFORGE_EXECUTE_REAL: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install -r runner/requirements.lock
+      - uses: grafana/setup-k6-action@v1
+      - name: Require control-plane callback configuration
+        run: test -n "$LOADFORGE_CONTROL_URL"
+      - name: Run bounded LoadForge investigation
+        run: python -m runner.loadforge.cli run --run-id "${{ inputs.run_id }}" --mode github_compose --scenario "${{ inputs.scenario }}" --workspace . --max-rps "${{ inputs.max_rps }}" --p95-ms "${{ inputs.p95_ms }}" --max-error-rate "${{ inputs.max_error_rate }}"

@@ -1,0 +1,29 @@
+{
+  "name": "loadforge-control",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-26",
+  "triggers": { "crons": ["17 * * * *"] },
+  "assets": {
+    "directory": "../web/out",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "loadforge",
+      "database_id": "replace-me",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "vars": {
+    "ACCESS_MODE": "invite_only",
+    "DEMO_MODE": "enabled",
+    "MAX_GLOBAL_DEMO_RUNS": "1",
+    "MAX_DAILY_DEMO_RUNS": "10",
+    "MAX_USER_DAILY_RUNS": "20",
+    "DEMO_COOLDOWN_MINUTES": "15",
+    "DEMO_EVENT_RETENTION_DAYS": "7",
+    "AUTH_SESSION_RETENTION_DAYS": "90",
+  },
+}

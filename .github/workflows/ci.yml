@@ -1,0 +1,58 @@
+name: CI
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install -r runner/requirements.lock pytest ruff pip-audit
+      - run: python -m pip install -r runner/requirements-adk.lock
+      - run: python -m pytest -q
+      - name: ADK deterministic execution smoke
+        run: python -m runner.loadforge.cli adk-smoke --run-id ci_adk_smoke --scenario db_pool > adk-smoke.json
+      - run: ruff check runner tests
+      - run: ruff format --check runner tests
+      - name: Python dependency audit
+        run: pip-audit --strict
+      - name: Secret pattern scan
+        run: |
+          if git grep -nE '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,})' -- . ':!*.lock'; then
+            echo 'Potential committed secret detected'
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: npm ci --prefix web
+      - run: npm run lint --prefix web
+      - run: npm test --prefix web
+      - run: npm audit --omit=dev --audit-level=high --prefix web
+      - run: npm run build --prefix web
+      - run: npm ci --prefix worker
+      - run: npm audit --omit=dev --audit-level=high --prefix worker
+      - run: npm run typecheck --prefix worker
+      - run: npm run migrate:local --prefix worker
+      - name: Worker API smoke
+        run: |
+          (cd worker && npx wrangler dev --config wrangler.jsonc --local --port 8787) > /tmp/loadforge-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid"' EXIT
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/api/health && break || sleep 2; done
+          python3 tests/smoke/worker_smoke.py
+      - name: Public demo kill-switch smoke
+        run: |
+          (cd worker && npx wrangler dev --config wrangler.jsonc --local --port 8788 --var DEMO_MODE:disabled) > /tmp/loadforge-disabled-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid"' EXIT
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:8788/api/health && break || sleep 2; done
+          LOADFORGE_CONTROL_URL=http://127.0.0.1:8788 python3 tests/smoke/demo_mode_smoke.py
+      - run: docker compose -f lab/compose.yml config --quiet
+      - uses: grafana/setup-k6-action@v1
+      - run: tests/smoke/compose_smoke.sh
+      - name: Real bounded runner smoke
+        env:
+          LOADFORGE_EXECUTE_REAL: '1'
+          LOADFORGE_BASE_URL: 'http://127.0.0.1:8080'
+        run: python -m runner.loadforge.cli run --run-id ci_runner_smoke --mode github_compose --scenario checkout --workspace . --max-rps 300 > runner-smoke.json

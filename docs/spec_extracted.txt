@@ -1,0 +1,1165 @@
+LOADFORGE AI
+Comprehensive Architecture & Build Specification
+Autonomous Reliability Experimentation Platform
+Purpose
+This document is an agent-ready implementation specification. It defines the product behavior, live deployment model, zero-cost operating constraints, control-plane and runner contracts, ADK workflow, data model, security boundaries, testing strategy, and acceptance criteria required to build LoadForge end to end.
+Field
+Value
+Document version
+1.0
+Status
+Build-ready architecture baseline
+Date
+26 August 2026
+Primary constraint
+No mandatory paid infrastructure; fail closed at free-tier limits
+Public experience
+Recruiter-safe live demo
+Authenticated experience
+GitHub-connected and local/private project investigations
+Build principle
+AI proposes. Deterministic code validates. Tools measure. Experiments verify.
+0. How to Use This Specification
+This specification uses MUST, SHOULD, and MAY in the RFC sense. MUST items are release blockers for the version described here. SHOULD items are expected unless a documented architecture decision explains why they were deferred. MAY items are optional extensions.
+Instruction to the implementation agent
+Build the system in the milestone order in Section 18. Do not begin by creating a large set of LLM agents. First make the deterministic runner, experiment compiler, telemetry normalizer, callbacks, and preflight checks work. Add ADK reasoning only after the measurable execution path is reliable.
+Document map
+Sections
+What the builder gets
+1-3
+Product definition, constraints, personas, execution modes
+4-8
+System architecture, deployment, control plane, runners, reliability engine
+9-12
+Data/API/configuration contracts and security model
+13-16
+Zero-cost operations, CI/CD, smoke/preflight, evaluation and observability
+17-20
+Repository layout, build sequence, acceptance criteria, limitations
+Appendices
+Example run, schemas, environment variables, platform references
+1. Executive Summary
+LoadForge AI is an open-source, local-first reliability experimentation platform with a live hosted control plane. A developer gives LoadForge a service, an endpoint or scenario, and a reliability objective such as “find the maximum sustainable checkout throughput while keeping p95 below 400 ms and errors below 1%.” LoadForge provisions or connects to a controlled test environment, verifies readiness, runs adaptive k6 experiments, collects evidence from the service and dependencies, produces constrained bottleneck hypotheses, and executes follow-up experiments when more evidence is needed.
+The live product is deliberately split into a lightweight control plane and ephemeral execution planes. The public website, authentication, project registry, run metadata, and reports are hosted on Cloudflare Workers Static Assets + a Worker API + D1. The expensive work never runs on the Worker. Recruiter demonstrations run on the project’s public GitHub Actions repository; GitHub-connected user projects run in the user repository; private/internal projects can use a local LoadForge Runner. This separation is the mechanism that keeps the hosted project deployable at no mandatory monetary cost while still being a real application.
+Figure 1. System context: one control plane, multiple execution planes, one shared investigation engine.
+1.1 What makes the project technically meaningful
+The LLM does not generate and execute arbitrary shell scripts. It produces typed experiment and hypothesis objects that deterministic code validates and compiles.
+Performance claims are grounded in measurements. The system distinguishes observations, hypotheses, and validated conclusions.
+The autonomous loop follows observe -> hypothesize -> choose discriminating experiment -> measure -> update confidence -> report.
+The architecture supports a live recruiter demo and genuine user projects without sharing the user’s source code, application secrets, or model API key with the hosted control plane.
+The project includes a benchmark suite with hidden, known faults so diagnostic accuracy can be measured rather than claimed.
+1.2 MVP definition
+MVP
+A release is an MVP only when a visitor can run the DemoShop mystery-fault investigation from the live website and an approved user can connect a Docker Compose GitHub repository, run a preflight and bounded reliability investigation on GitHub Actions, and receive a persisted evidence-backed report. A local runner may ship in the same release or immediately after, but its protocol must be designed from day one.
+2. Goals, Non-Goals, and Hard Constraints
+2.1 Product goals
+1.  Make reliability testing accessible from a high-level objective without hiding the underlying evidence or test configuration.
+2.  Discover a lab-relative SLA boundary efficiently using adaptive load tests rather than a single arbitrary load level.
+3.  Generate evidence-backed bottleneck hypotheses and explicitly label uncertainty.
+4.  Use follow-up experiments to distinguish competing hypotheses when the environment permits them.
+5.  Make every run reproducible through persisted configuration, experiment summaries, evidence IDs, model decisions, and final report.
+6.  Provide a live public demonstration that a recruiter can understand without setup while preserving a genuine authenticated product experience.
+7.  Keep the reference deployment at zero mandatory monetary cost by distributing execution to free public GitHub Actions or user-owned runners.
+2.2 Hard constraints
+ID
+Constraint
+Required behavior
+C1
+No mandatory paid infrastructure
+The owner can deploy the reference product without a credit card or paid compute. Free-tier exhaustion causes graceful refusal, not paid fallback.
+C2
+No arbitrary public load generation
+The public demo targets only the bundled DemoShop. External targets are disabled in v1 unless ownership verification and conservative limits are implemented.
+C3
+Secrets stay in execution plane
+Application secrets and user model keys never need to be stored in Cloudflare D1.
+C4
+Structured agent outputs
+Agents return Pydantic-compatible typed data. LLM text is not passed directly to command shells.
+C5
+Bounded autonomy
+Every run has limits on experiments, duration, RPS/VUs, LLM calls, and allowed mutation categories.
+C6
+Evidence before diagnosis
+A diagnostic claim must cite evidence IDs. Unsupported hypotheses are rejected or marked inconclusive.
+C7
+Deployment is part of the product
+CI, production smoke, demo smoke, preflight checks, migrations, and rollback behavior are part of the build.
+2.3 Non-goals for v1
+Distributed load generation across multiple regions or Kubernetes clusters.
+Automatic production remediation, configuration changes, or writes to production databases.
+Unrestricted “test any URL” behavior.
+Perfect root-cause analysis from HTTP metrics alone.
+A generic observability platform that stores all raw telemetry indefinitely.
+Automatic synthesis of a complete Docker environment from an arbitrary repository. v1 expects a compatible Docker Compose environment or a registered local runner.
+3. Personas and Product Modes
+Figure 2. Execution modes share the same runner contract and investigation engine.
+Persona
+Mode
+Access
+Execution location
+Primary purpose
+Recruiter / visitor
+Public demo
+No account required; Turnstile + cooldown
+Bundled DemoShop on project public GitHub Actions
+Fast proof that the real system runs.
+Approved developer
+GitHub project
+GitHub sign-in + application access grant
+User repository GitHub Actions
+Best zero-setup experience for containerized repos.
+Approved developer
+Local/private runner
+GitHub sign-in + registered runner token
+User laptop/server/VPN network
+Private repos, internal services, BYOK or local model.
+Advanced user (later)
+Verified remote target
+Authenticated + ownership verification
+GitHub or local runner
+Black-box load/SLA checks; lower diagnostic capability.
+3.1 Access policy
+The hosted product SHOULD begin in invite-only mode. GitHub login establishes identity, but an access grant determines whether a user may create projects or runs. This keeps free-tier usage controlled while still allowing any person you approve to use the product normally.
+Recommended production defaults
+ACCESS_MODE=invite_onlyDEMO_MODE=enabledMAX_GLOBAL_DEMO_RUNS=1DEMO_COOLDOWN_MINUTES=15
+4. Top-Level Deployment Architecture
+4.1 Control plane
+The control plane is a TypeScript Cloudflare Worker serving a React/Vite static application and JSON API. Static assets are served directly; Worker CPU is reserved for authentication, authorization, D1 queries, GitHub App operations, run orchestration, rate limiting, and result ingestion. It MUST NOT execute k6, Docker, ADK, telemetry analysis, or repository builds.
+4.2 Execution plane
+Every investigation executes in an execution plane controlled by the selected runner backend. A runner receives a signed/authorized structured RunSpec, prepares the environment, performs preflight, launches the LoadForge Engine, streams compact progress events, and returns a final result. The common runner interface makes the investigation engine portable across demo GitHub Actions, user GitHub Actions, and local runners.
+4.3 Platform assumptions validated for this architecture
+ID
+Platform
+Current assumption (26 Aug 2026)
+Source
+A1
+ADK 2.0
+Python 2.0 is GA and introduces a graph-based workflow runtime with agents/functions as nodes.
+[S1]
+A2
+GitHub Actions public repo
+Standard public-repository GitHub-hosted runners are currently free/unlimited; ubuntu-latest is a fresh VM and currently 4 CPU/16 GB.
+[S2]
+A3
+GitHub private repo
+Private repositories consume the user/account included Actions minutes and can incur charges after quota; LoadForge must not promise unlimited free private-runner compute.
+[S3]
+A4
+Cloudflare Worker
+Workers Free currently allows 100,000 requests/day and 10 ms CPU/invocation; static asset requests are free/unlimited.
+[S4]
+A5
+D1
+D1 Free currently includes 5M rows read/day, 100k written/day, 500 MB/database, 5 GB total account storage.
+[S5]
+A6
+Gemini Developer API
+A free tier exists with free input/output on supported models; free-tier content may be used to improve Google products.
+[S6]
+A7
+Turnstile
+The free plan supports unlimited challenge/verification requests within its plan constraints.
+[S7]
+Free-tier rule
+Treat these limits as deployment assumptions, not product guarantees. Keep all quotas in configuration and revalidate them before each public release. Never enable an automatic paid upgrade path.
+5. Technology Stack
+Layer
+Choice
+Role
+Design note
+Web UI
+React + TypeScript + Vite
+Static SPA, dashboards, live run timeline, report viewer.
+No SSR required.
+UI data
+TanStack Query + React Router + Zod
+Polling/cache, routing, client-side contract validation.
+Keep global state minimal.
+Styling
+Tailwind CSS or small design-system layer
+Fast consistent UI.
+No paid component library.
+Control API
+Cloudflare Worker, TypeScript, Hono (recommended)
+Auth, project/run APIs, GitHub orchestration, callbacks.
+Native Worker fetch routing is acceptable if dependency minimization is preferred.
+Persistence
+Cloudflare D1
+Users, access grants, projects, runners, runs, events, summaries, reports.
+Do not store raw source or app secrets.
+Bot/abuse gate
+Cloudflare Turnstile
+Protect public demo run creation.
+Server-side token verification is mandatory.
+Identity
+GitHub App user authorization
+Developer-friendly sign-in plus repository installation model.
+Prefer GitHub App over broad OAuth app.
+Execution
+GitHub Actions + local runner
+Ephemeral compute and private-network execution.
+Common RunnerSpec contract.
+Runner language
+Python 3.12+
+ADK, experiment engine, telemetry, CLI.
+Pin a supported minor in CI.
+Agent framework
+Google ADK 2.x (Python)
+Graph workflow, LLM nodes, deterministic function nodes.
+Do not use legacy ADK 1.x Workflow examples.
+Schemas
+Pydantic 2
+Typed inter-node and API data.
+Unknown fields rejected by default.
+HTTP client
+httpx
+Control-plane callbacks and local service checks.
+Timeouts on every call.
+Config
+PyYAML + Pydantic
+loadforge.yaml validation.
+Never eval config.
+Load engine
+Grafana k6 OSS
+Local/CI load execution.
+Prefer generated scripts from structured spec.
+Containers
+Docker Engine + Docker Compose
+Ephemeral test environment.
+No DinD on constrained runners; use normal Linux VM runner.
+Fault injection
+Shopify Toxiproxy
+Opt-in dependency latency/down/timeout tests.
+Requires explicit proxy-compatible project config.
+Telemetry
+k6 JSON + Docker stats + opt-in DB/Redis/OTel collectors
+Evidence creation.
+Store normalized evidence, not endless raw series.
+LLM
+Configurable Gemini free-tier model; optional local model later
+Requirements, experiment strategy, hypotheses, report language.
+User mode is BYOK; demo uses owner key.
+Tests
+pytest + Vitest + Playwright optional
+Unit/integration/e2e.
+CI agent calls are mocked except a tiny explicit live smoke.
+5.1 Version policy
+Pin exact dependency versions in lockfiles at implementation time. The architecture intentionally specifies ADK 2.x but does not hardcode every frontend or utility version because those change faster than the architecture. Use a dependency update bot only after the initial build is stable, and gate updates through the complete CI and production smoke path.
+6. Control Plane Architecture
+6.1 Worker responsibilities
+Serve the compiled static frontend and public configuration.
+Perform GitHub user authorization, secure session management, access-grant checks, and GitHub App installation mapping.
+Create/read/update project metadata and project capabilities.
+Validate run requests, calculate quotas, select an execution backend, and dispatch work.
+Issue device registration codes and runner identities for local runners.
+Accept authenticated runner events/results and persist compact summaries.
+Expose reports, run timelines, system smoke status, and project readiness state.
+Implement demo cooldown, per-user run limits, and global concurrency limits.
+6.2 Worker non-responsibilities
+No repository builds, Docker execution, shell execution, load generation, or test-target access.
+No LLM calls for normal user investigations. The model call occurs on the runner so the user can bring their own key and sensitive evidence remains in the execution boundary.
+No long-running telemetry processing. Runners normalize evidence before upload.
+No storage of application environment secrets or raw repository archives.
+6.3 Authentication/session design
+Use the GitHub App’s user authorization flow for identity. Protect the authorization redirect with a cryptographically random state value and PKCE when supported by the selected flow. Create an opaque server-side session record in D1 and set a Secure, HttpOnly, SameSite=Lax cookie. Store only the session token hash in D1. Session expiry SHOULD be seven days with explicit logout and revocation.
+Session cookie
+Cookie: lf_session=<opaque-256-bit-token>HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800
+6.4 GitHub App permissions
+Permission
+Level
+Why
+Policy
+Metadata
+Read
+Identify repositories/installation.
+Required
+Contents
+Read
+Inspect loadforge.yaml, compose files, workflow presence.
+Required
+Actions
+Write
+Trigger workflow_dispatch for project investigation.
+Required for GitHub runner mode [S8]
+Pull requests
+Write
+Create optional onboarding/setup PR.
+Optional
+Workflows
+Write
+Only needed if LoadForge itself creates/modifies .github/workflows files.
+Avoid for MVP if user/manual setup is acceptable
+Least privilege
+The preferred MVP onboarding asks the user to add a small LoadForge workflow file (or accepts a generated setup PR only after explicit consent). Do not request repository Administration permission.
+7. Project Onboarding and Execution Router
+7.1 Project types
+Type
+Input
+Execution
+Release
+github_compose
+GitHub repository containing loadforge.yaml + Docker Compose
+Full ephemeral lab on GitHub Actions
+v1 primary
+local_runner
+Project bound to a registered runner
+Private/internal service or local Compose
+v1/v1.1
+demo
+Bundled DemoShop
+Public recruiter experience
+v1 mandatory
+remote_verified
+Verified public staging endpoint
+Black-box testing only unless local telemetry bridge exists
+later
+7.2 GitHub project onboarding
+1.  User signs in and receives/holds an application access grant.
+2.  User installs the LoadForge GitHub App on only the repositories they choose. GitHub supports selected-repository installation [S9].
+3.  Control plane lists accessible installation repositories and the user selects one.
+4.  Control plane reads only required metadata/config files and checks for loadforge.yaml and the LoadForge workflow.
+5.  If the workflow is missing, show a copyable file and optional “Create setup PR” flow if write permissions are enabled.
+6.  Run a repository readiness check: configuration schema, Compose file path, service/health configuration, and workflow dispatch availability.
+7.  Mark the project READY only after the control plane can create a minimal runner smoke dispatch.
+7.3 Execution router
+Routing invariant
+def select_executor(project, run):    if run.mode == "demo":        return DemoGitHubExecutor()    if project.runner_id is not None:        return LocalRunnerExecutor(project.runner_id)    if project.github_installation_id is not None:        return GitHubWorkflowExecutor(project.repo)    raise ProjectNotRunnableError()
+The router only selects a backend. It does not understand k6 or diagnostics. Each backend must implement the same create_run/get_status/cancel capability and produce the same normalized runner event protocol.
+8. Execution Plane and Runner Contract
+8.1 Common runner lifecycle
+Step
+State
+Runner behavior
+1
+Lease / start
+Runner accepts a specific run_id + immutable RunSpec.
+2
+Workspace
+Create isolated run directory; no reuse of previous test artifacts.
+3
+Preflight
+Validate Docker/config/health/telemetry/k6/model availability.
+4
+Provision
+Build/start Compose or connect to configured target.
+5
+Investigate
+Execute the ADK graph under hard limits.
+6
+Publish
+Send ordered events, experiment summaries, hypotheses and report.
+7
+Cleanup
+Remove toxics, stop containers, delete temporary credentials/artifacts.
+8
+Finalize
+Return terminal status COMPLETE, FAILED, CANCELLED or INCONCLUSIVE.
+8.2 GitHub runner mode
+The control plane triggers a workflow_dispatch in the user repository with non-secret run identifiers and bounded test parameters. The workflow checks out the repository, installs/pulls the LoadForge runner package, requests a GitHub Actions OIDC token with a custom audience, and uses that short-lived identity for event/result calls. GitHub documents id-token: write as the permission required to request an OIDC JWT and provides issuer/claims for validation [S10].
+Workflow shape (illustrative)
+permissions:  contents: read  id-token: writetasks:  - checkout repository  - install/load LoadForge runner  - obtain OIDC token audience=loadforge-control  - loadforge run --run-id "$RUN_ID"
+Why OIDC
+Do not pass a long-lived callback secret through workflow_dispatch inputs. Validate GitHub OIDC issuer, audience, repository identity, workflow/ref and run claims at the Worker before accepting runner callbacks.
+8.3 Local runner mode
+The local runner is a Python CLI/daemon that makes outbound HTTPS requests only. It obtains a device code, the signed-in user approves it in the dashboard, and the control plane returns a long-lived random runner token once. D1 stores only a SHA-256 token hash. The runner polls for a job lease on a low frequency, executes it locally, and uploads normalized events/results. A revoked runner token immediately loses access.
+Local runner UX
+$ loadforge runner registerOpen: https://<host>/device/ABCD-EFGHRunner name: workstationStatus: approved$ loadforge runner servepoll -> lease -> preflight -> run -> report -> cleanup
+8.4 Model credential policy
+Mode
+Credential owner
+Storage
+Recruiter demo
+Owner-managed Gemini free-tier key
+GitHub Actions secret in demo repository
+GitHub user project
+User-managed Gemini key
+User repository/environment Actions secret
+Local runner
+User Gemini key or future local-model provider
+OS keyring or runner-only environment; never D1
+This BYOK policy prevents the hosted product from becoming a shared inference-quota bottleneck and avoids routing user evidence through a model credential controlled by the platform owner. The UI must disclose that the Gemini free tier can use submitted content to improve Google products [S6].
+9. Reliability Lab and Environment Model
+9.1 v1 compatibility contract
+For GitHub execution, v1 SHOULD require an existing Docker Compose environment. LoadForge may inspect and augment it, but it should not pretend to reliably synthesize a complete environment from any arbitrary repository. A compatible project defines the target service, Compose file, health check, endpoint scenarios, and optional telemetry/dependency integrations in loadforge.yaml.
+9.2 Compose strategy
+The runner creates a temporary Compose project name and, when needed, a generated LoadForge override file. It uses the project’s services plus optional LoadForge components such as a k6 container or telemetry sidecars. The override MUST NOT rewrite user application source files. All generated files live under .loadforge/run/<run_id>/ and are deleted during cleanup.
+Compose launch pattern
+docker compose \  -p lf_<run_id> \  -f docker-compose.yml \  -f .loadforge/run/<run_id>/override.yml \  up -d --build
+9.3 k6 execution
+k6 runs locally on the GitHub VM or local runner resources; Grafana documents local execution on a machine, container, or CI server [S11]. The LLM does not author arbitrary executable JavaScript. It emits a typed ExperimentSpec. A deterministic compiler renders a known k6 template and rejects unsupported executors, imports, URLs, headers, and payload fields.
+Agent-to-tool contract
+ExperimentSpec:  executor: constant_arrival_rate  target_rps: 180  duration_seconds: 25  scenario_id: checkout  thresholds:    p95_ms: 400    error_rate: 0.01
+9.4 Fault injection
+Toxiproxy is an opt-in capability for environments whose dependencies are intentionally routed through it. Toxiproxy is designed for testing/CI and supports latency, service-down behavior, bandwidth limits, timeouts, reset_peer and packet loss [S12]. For DemoShop, dependencies MUST be wired through Toxiproxy so hidden-fault scenarios are deterministic. For arbitrary user projects, fault injection remains disabled unless loadforge.yaml explicitly declares proxy-capable dependencies.
+9.5 Resource isolation
+Use unique Compose project/network names per run.
+Enforce per-container CPU/memory limits in DemoShop so the load generator does not consume all runner CPU.
+Set explicit job timeout and experiment timeout.
+Limit total temporary workspace size; abort if free disk or memory falls below configured thresholds.
+Always run docker compose down -v in a finally/cleanup path, even after agent/model failure.
+10. ADK 2.0 Investigation Workflow
+ADK 2.0 should orchestrate the investigation as a graph in which agents and deterministic functions are first-class nodes. The current ADK 2.0 documentation describes workflows as directed graphs with nodes, edges, branches, and data flow [S1]. LoadForge should exploit this by keeping measurement and validation deterministic while restricting LLM nodes to tasks that genuinely require interpretation or strategy.
+Figure 3. ADK graph: reasoning is bounded by deterministic policy, measurement, and evidence validation.
+10.1 Node inventory
+Node
+Type
+Responsibility
+preflight_node
+Function
+Checks environment readiness; blocks run on hard failures.
+requirement_agent
+LLM
+Converts user objective into typed ObjectiveSpec.
+initial_planner_agent
+LLM
+Chooses a high-level experiment strategy within policy.
+experiment_policy_node
+Function
+Validates bounds and allowed operations.
+k6_compile_node
+Function
+Renders trusted k6 template from ExperimentSpec.
+execute_node
+Function
+Runs k6 with timeout and captures outputs.
+telemetry_node
+Function
+Collects/normalizes evidence packet.
+boundary_node
+Function
+Updates SLA boundary using deterministic search.
+hypothesis_agent
+LLM
+Ranks supported hypotheses and cites evidence IDs.
+evidence_validator_node
+Function
+Rejects unknown metrics/categories and computes confidence.
+followup_agent
+LLM
+Selects next allowed experiment from a catalog.
+report_agent
+LLM
+Turns validated facts into a readable report without altering measured values.
+finalize_node
+Function
+Persists summary, report and terminal status.
+10.2 Run limits
+Limit
+Default
+Purpose
+max_run_seconds
+480 demo / 900 authenticated
+Hard wall clock deadline.
+max_experiments
+4 demo / 6 authenticated
+Prevents unbounded loops.
+max_llm_calls
+8 demo / 12 authenticated
+Protects free model quota.
+max_experiment_seconds
+30 default
+Keeps CI runs practical.
+max_rps
+Demo 300; project config <= owner policy
+Never taken solely from user prompt.
+max_vus
+100 demo; configurable user cap
+Safety/resource bound.
+min_confidence_to_close
+0.80 default
+Below this, follow-up or INCONCLUSIVE.
+11. Experiment Design and SLA Boundary Discovery
+11.1 Baseline
+Every investigation begins with a low-load baseline after preflight. If the service already violates the requested SLA at baseline, LoadForge stops boundary search and reports BASELINE_SLA_FAILURE rather than escalating traffic.
+11.2 Exponential search
+Starting from a safe initial RPS, double the target while the SLA passes and the configured maximum has not been reached. Once a pass/fail bracket exists, perform a bounded binary search. This logic is deterministic and does not consume model calls.
+Boundary example
+10 PASS20 PASS40 PASS80 PASS160 PASS320 FAILBracket: [160, 320]Binary probes: 240 -> 280 -> 260Estimated lab boundary: ~260 RPS
+11.3 SLA evaluation
+The SLA engine SHOULD support p95 latency, request failure rate, optional p99, and scenario-specific check failure rate. An experiment passes only if every mandatory SLA criterion passes. k6 threshold status is retained, but LoadForge also calculates the decision from normalized metrics so the product can explain which condition failed.
+11.4 Statistical caution
+Label the result as a lab-relative boundary, not a production capacity guarantee.
+Record runner CPU/memory and system load so tests affected by runner saturation can be marked invalid.
+Require a minimum number of completed requests before accepting percentile results.
+Where test duration is short, describe uncertainty and avoid false precision (for example “~250-270 RPS” rather than “263.4 RPS”).
+Allow a confirmation experiment around the estimated boundary before finalizing the result.
+12. Telemetry, Evidence, and Diagnostics
+12.1 Evidence hierarchy
+Class
+Source
+Normalized evidence
+Required
+HTTP/k6
+RPS, request count, p50/p90/p95/p99, failure rate, TTFB/connect/TLS if available, checks.
+Required
+Runner/container
+CPU, memory, network I/O, block I/O; runner-level CPU/memory to detect invalid tests.
+Optional
+PostgreSQL
+Connection usage, active/idle sessions, waits/locks, transaction/query statistics when configured.
+Optional
+Redis
+Connected clients, memory, ops/sec, hits/misses, evictions and latency signals.
+Optional
+Application
+Prometheus endpoint or app-specific counters supplied by user config.
+Optional
+OpenTelemetry
+Traces/metrics via a local Collector. The official Collector supports Docker deployment [S13].
+12.2 Evidence packet
+Normalized evidence packet
+{  "experiment_id": "exp_003",  "load": {"target_rps": 250, "achieved_rps": 247.8},  "http": {"p95_ms": 812, "error_rate": 0.031},  "runner": {"cpu_pct": 41, "memory_pct": 37},  "containers": {"api_cpu_pct": 48, "api_mem_mb": 519},  "postgres": {"connections_active": 50, "connections_max": 50,                 "wait_ms_p95": 280},  "redis": {"latency_ms_p95": 3},  "evidence_ids": ["E014", "E018", "E021", "E025"]}
+12.3 Hypothesis taxonomy
+Category
+Evidence rule summary
+cpu_saturation
+High service CPU plus latency rise while downstream/DB signals remain stable.
+memory_pressure
+Memory growth/pressure, OOM/restarts or GC-related evidence where available.
+db_connection_saturation
+Connection pool/DB connection usage at limit plus waits and concurrent latency growth.
+db_query_bottleneck
+DB query/wait evidence correlated with request latency. Do not claim “missing index” without query-plan evidence.
+downstream_latency
+Specific downstream proxy/trace latency rises while local compute remains stable.
+rate_limit_or_gateway
+429/502/503/504 pattern or known gateway/rate-limit evidence.
+cache_degradation
+Redis/cache latency, misses, evictions or unavailability correlates with request degradation.
+network_or_connection
+Connect/TLS/packet-loss evidence dominates request duration.
+unknown
+Evidence is insufficient or contradictory.
+12.4 Confidence must be validated, not invented
+The LLM proposes one or more hypotheses and references evidence IDs. A deterministic validator checks that every referenced evidence item exists, that the category is allowed, and that supporting/contradicting rule features are present. Confidence SHOULD be computed or calibrated by deterministic rules plus validation-experiment outcomes, not accepted directly from a model-provided number.
+12.5 Follow-up experiment catalog
+Experiment
+Purpose
+Permission
+repeat_fixed_load
+Repeat the failing load to establish reproducibility.
+Always allowed
+lower_or_raise_load
+Probe around a suspected boundary.
+Always allowed within bounds
+inject_dependency_latency
+Add latency through configured Toxiproxy dependency.
+Only if dependency is proxy-enabled
+disable_dependency
+Temporarily disable configured proxy.
+Only in ephemeral test lab
+change_allowed_knob
+Temporarily change a declared safe parameter such as DemoShop DB pool.
+Requires allow_mutations + explicit knob schema
+compare_revision
+Run same experiment against an alternate image/commit.
+Later / opt-in
+13. Persistent Data Model (Cloudflare D1)
+D1 stores control-plane metadata and compact results. It MUST NOT become a telemetry warehouse. Raw per-second samples stay in the execution plane during the run; only normalized evidence and aggregated experiment summaries are uploaded. GitHub Actions artifacts may hold raw files in the user repository when the user wants them.
+Table
+Core fields
+Purpose
+users
+id, github_user_id, login, avatar_url, created_at
+Identity only; no need for email.
+access_grants
+user_id, status, granted_by, expires_at
+Invite-only product authorization.
+sessions
+id, user_id, token_hash, expires_at
+Opaque session token hash.
+github_installations
+id, owner_login, installation_id, created_by
+Maps GitHub App installs.
+projects
+id, owner_user_id, type, name, status, repo metadata, runner_id
+Project registry.
+project_members
+project_id, user_id, role
+Future sharing; owner/editor/viewer.
+runners
+id, owner_user_id, name, token_hash, status, capabilities_json, last_seen_at
+Local runner registry.
+runs
+id, project_id, requested_by, mode, status, objective_json, limits_json, timestamps
+Run state machine.
+run_events
+id, run_id, seq, type, payload_json, created_at
+Compact live timeline.
+experiments
+id, run_id, sequence, spec_json, summary_json, sla_pass
+Experiment summaries.
+hypotheses
+id, run_id, category, status, confidence, evidence_ids_json
+Validated diagnostic state.
+reports
+run_id, summary_json, markdown, created_at
+Persisted final report.
+system_smokes
+id, commit_sha, status, details_json, created_at
+Deployment/recruiter-system health.
+13.1 Run state machine
+Terminal-state invariant
+QUEUED -> PROVISIONING -> PREFLIGHT -> BASELINE -> BOUNDARY_DISCOVERY -> DIAGNOSING -> VALIDATING_HYPOTHESIS (0..N loops) -> REPORTING -> CLEANUP -> COMPLETE | INCONCLUSIVE | FAILED | CANCELLED
+13.2 Data retention
+Demo run event detail: 7 days; aggregate smoke status may be retained longer.
+Authenticated run summaries/reports: default 90 days or until user deletes the project; make the retention configurable.
+Sessions: delete at expiry or logout.
+Never persist Gemini API keys, target application secrets, database credentials, source files, raw request bodies containing sensitive data, or GitHub installation tokens.
+14. HTTP API and Event Contracts
+Method
+Route
+Auth
+Purpose
+GET
+/api/health
+Public
+Control-plane health and build version.
+POST
+/api/demo/runs
+Public + Turnstile
+Create bounded recruiter demo run.
+GET
+/api/runs/:id
+Public for demo / authorized for user
+Run status and summary.
+GET
+/api/runs/:id/events?after=<seq>
+Same as run
+Incremental timeline polling.
+GET
+/api/runs/:id/report
+Same as run
+Final report.
+GET
+/api/auth/github/start
+Public
+Start GitHub authorization.
+GET
+/api/auth/github/callback
+Public callback
+Exchange code and create session.
+POST
+/api/auth/logout
+Authenticated
+Revoke session.
+GET
+/api/me
+Authenticated
+Identity + access status.
+GET/POST
+/api/projects
+Authenticated + approved
+List/create projects.
+GET/PATCH/DELETE
+/api/projects/:id
+Project member
+Manage project.
+POST
+/api/projects/:id/runs
+Project member
+Create authenticated run.
+GET
+/api/github/installations
+Authenticated
+Accessible GitHub App installations/repositories.
+POST
+/api/runners/device-codes
+Authenticated
+Start local-runner registration.
+GET
+/api/runners
+Authenticated
+List runner status/capabilities.
+POST
+/api/runners/:id/revoke
+Runner owner
+Revoke runner.
+POST
+/api/internal/github/events
+GitHub OIDC
+Append event/result from GitHub runner.
+POST
+/api/internal/runner/lease
+Runner token
+Lease next local job.
+POST
+/api/internal/runner/events
+Runner token
+Append local runner events/result.
+14.1 Event envelope
+Runner -> control plane event
+{  "run_id": "run_01J...",  "seq": 17,  "type": "EXPERIMENT_COMPLETED",  "timestamp": "2026-08-26T08:10:21Z",  "payload": {    "experiment_id": "exp_003",    "target_rps": 250,    "p95_ms": 812,    "error_rate": 0.031,    "sla_pass": false  }}
+14.2 Event rules
+seq is monotonically increasing per run; duplicate seq values are idempotent.
+Worker rejects events for terminal or unrelated runs.
+Payload is schema-validated by event type and has a strict size limit.
+Never upload raw environment variables, Authorization headers, request bodies, DB result rows, or model secrets.
+Final results include the exact runner/engine version and repository commit SHA for reproducibility.
+15. Project Configuration: loadforge.yaml
+The configuration file is the explicit contract between a repository and LoadForge. The runner validates it before starting containers. Unknown top-level keys SHOULD be rejected in v1 to avoid silent misconfiguration.
+Reference configuration
+version: 1service:  name: ecommerce-api  compose_file: docker-compose.yml  target_service: api  base_url: http://api:8000  health_path: /health  startup_timeout_seconds: 60scenarios:  checkout:    method: POST    path: /checkout    body_fixture: fixtures/checkout.json    expected_status: [200, 201]sla_defaults:  p95_ms: 400  max_error_rate: 0.01limits:  max_rps: 300  max_vus: 100  max_run_seconds: 900telemetry:  docker: true  postgres:    enabled: true    service: postgres  redis:    enabled: true    service: redis  otel:    enabled: falsefaults:  enabled: false  dependencies: []mutations:  enabled: false  allowed_knobs: []
+15.1 Security-related config rules
+Paths are repository-relative and cannot escape the checked-out workspace.
+base_url for Compose projects must resolve to the local Compose network/declared target service, not an arbitrary Internet hostname.
+Fixture size is capped and secrets are never committed as fixtures.
+No arbitrary telemetry command strings are accepted. Telemetry adapters are enumerated implementations.
+No arbitrary mutation command strings are accepted. Mutation knobs use typed adapter-specific schemas.
+16. Security, Privacy, and Abuse Prevention
+Figure 4. Trust boundaries: source code, target secrets and model credentials stay with the execution plane.
+16.1 Threats and mitigations
+Threat
+Mitigation
+Load-testing abuse / denial of service
+Public demo cannot specify a URL; GitHub Compose targets local network; remote mode is disabled in v1. Hard RPS/VU/duration caps.
+LLM-generated command injection
+LLM outputs typed specs only. No shell=True and no model-provided command text. Deterministic allowlisted tools.
+Malicious repository
+GitHub runner executes inside the user repository’s own job/account. Control plane never runs repository code. Local runner is explicitly trusted by its owner.
+Callback spoofing
+GitHub callbacks require verified OIDC claims; local runner requires a revocable random token whose hash is stored in D1.
+GitHub over-permission
+Use selected repository installation and minimum permissions. Optional setup PR permissions are separated.
+Secret exfiltration
+Redaction layer drops known secret keys/headers from events; no raw env dumps; D1 never stores application/model secrets.
+Free-tier abuse
+Turnstile, invite-only authenticated runs, cooldown, per-user quotas, global demo concurrency, daily caps.
+Prompt injection from repo files
+Only explicit configuration and known metadata are passed to LLM. Repository source is not blindly stuffed into prompts.
+False diagnosis
+Evidence IDs, deterministic rules/confidence, unknown category, validation experiments, and explicit inconclusive outcome.
+16.2 GitHub OIDC validation
+Validate JWT signature using GitHub OIDC JWKS and cache keys safely.
+Require issuer https://token.actions.githubusercontent.com.
+Require custom audience loadforge-control.
+Validate repository/repository_id against the project’s approved GitHub installation and selected repository.
+Validate workflow/ref or job_workflow_ref against the expected LoadForge workflow.
+Bind the event to the D1 run_id and expected GitHub workflow run ID once known.
+Reject expired, replayed, or mismatched tokens.
+16.3 Remote target mode policy
+Not v1
+Do not make remote URL testing a launch requirement. When added later, require domain ownership proof (well-known challenge or DNS), conservative traffic caps, an explicit acknowledgment that the user owns/controls the target, and a black-box diagnostic label unless a private telemetry bridge is installed.
+17. Zero-Cost Operating Model
+Component
+Choice
+Cost model
+Guardrail
+Frontend/static hosting
+Cloudflare Workers Static Assets
+₹0 within free plan; no custom domain required.
+Use workers.dev hostname.
+Control API
+Cloudflare Worker
+₹0 within free request/CPU limits [S4].
+Fail with clear quota status; do not upgrade automatically.
+Control data
+Cloudflare D1
+₹0 within D1 limits [S5].
+Aggressively compact/delete old events.
+Recruiter execution
+Public GitHub Actions
+₹0 for standard public runners under current GitHub policy [S2].
+Rate-limit to prevent abuse.
+User GitHub execution
+User repository Actions
+Public repo free; private repo uses user quota [S2][S3].
+Cost, if any, belongs to the user’s GitHub plan.
+Private execution
+Local runner
+No cloud compute charge.
+Uses user machine/server.
+LLM demo
+Gemini free tier
+₹0 while within current model/rate limits [S6].
+Owner key used only for demo.
+LLM user runs
+BYOK Gemini or future local model
+Platform does not pay inference.
+User controls key/quota/privacy.
+Fault/load tools
+k6 + Toxiproxy OSS
+₹0.
+Run in execution plane.
+17.1 Fail-closed budget controls
+Do not attach paid Worker or model plans to the reference deployment.
+Expose /system quota/health state so the UI can disable new runs when a platform limit is near or exhausted.
+Set global demo concurrency to 1 initially and queue or reject excess requests.
+Use compact polling (for example 3-5 seconds only while a run is active); stop polling terminal runs.
+For local runners, poll roughly every 20-30 seconds while idle and use exponential backoff after errors.
+Persist only summary data required for the product, not raw telemetry streams.
+18. CI/CD, Smoke Tests, and Preflight
+18.1 Workflow files
+Workflow
+Trigger
+Responsibilities
+ci.yml
+PR + push
+Frontend typecheck/lint/tests, Python tests, schema tests, Docker/Compose demo integration, mocked ADK graph tests.
+deploy.yml
+main after CI
+D1 migrations, Worker/static deploy, production health check, small production smoke dispatch.
+live-investigation.yml
+workflow_dispatch
+Recruiter or project investigation execution contract.
+nightly-evaluation.yml
+schedule/manual
+Small benchmark subset; avoid exhausting model quota.
+18.2 CI stages
+1.  Frontend: pnpm/npm install with lockfile, TypeScript build, ESLint, unit tests.
+2.  Worker: route/schema tests, D1 migration dry-run/local D1 integration, GitHub auth mocks.
+3.  Runner: ruff/format check, mypy or pyright if adopted, pytest unit tests.
+4.  Security: secret scan, dependency audit, schema fuzz/invalid-config tests.
+5.  Demo integration: docker compose config, build, up, service health checks, k6 tiny smoke, telemetry sample, cleanup.
+6.  Agent graph tests: fake deterministic model adapter; verify transitions, loop bounds, error handling and report facts.
+7.  No real Gemini call on ordinary PR CI.
+18.3 Production deployment smoke (recruiter/system smoke)
+Smoke
+Pass condition
+Control plane health
+GET /api/health returns current commit/version.
+D1
+Read/write/delete a dedicated smoke row or verify migration version.
+GitHub dispatch
+Trigger a tiny demo smoke workflow via workflow_dispatch [S8].
+Runner identity
+Workflow obtains OIDC token and Worker accepts a signed smoke event.
+Compose
+Validate config and start minimal DemoShop services.
+Service health
+/health reports API/dependency readiness.
+k6
+1 VU / a few iterations; endpoint and metrics parser succeed.
+Result path
+Smoke result reaches D1 and /system shows PASS for deployed commit.
+18.4 User run preflight
+Preflight is not the recruiter demo. It is a mandatory readiness gate before every real user investigation.
+Check
+Behavior
+Config
+loadforge.yaml schema validates; files stay inside workspace.
+Docker
+Docker and Compose available; compose config succeeds.
+Resources
+Minimum disk/memory available; current runner not saturated.
+Build/start
+Target services build/start within timeout.
+Health
+Configured health endpoint succeeds repeatedly.
+Scenario
+Tiny functional request returns allowed status/checks.
+k6
+Tiny k6 execution returns parseable summary.
+Telemetry
+Required HTTP + Docker telemetry works; optional adapters report capability.
+Model
+Configured model provider responds to a schema smoke or cached recent provider smoke is acceptable.
+Policy
+Run limits and target topology satisfy safety policy.
+18.5 Failure behavior
+A failed preflight MUST NOT be described as a failed performance test. The run ends with FAILED_PREFLIGHT and lists remediation. Optional telemetry failures may permit a downgraded capability mode if the user selected that behavior; the report must state the loss of diagnostic confidence.
+19. Benchmark and Evaluation Strategy
+LoadForge needs measured evaluation because diagnostic accuracy is central to the project. Build a controlled DemoShop benchmark application with switchable faults. The hidden ground-truth fault is selected by the evaluation harness but never provided to the investigation graph.
+Scenario
+Injected condition
+Expected diagnostic family
+healthy
+No intentional bottleneck
+Should find boundary and avoid inventing a root cause.
+db_pool
+Small connection pool
+DB connection saturation.
+db_query
+Known slow/unindexed test query
+DB query bottleneck; missing-index claim only if plan evidence adapter is enabled.
+cpu
+CPU-heavy endpoint branch
+CPU saturation.
+payment_latency
+Toxiproxy downstream latency
+Downstream dependency latency.
+redis_down
+Proxy disables Redis
+Cache/dependency failure with downstream effects.
+retry_storm
+Intermittent downstream errors + aggressive retries
+Retry amplification / downstream instability.
+rate_limit
+Controlled 429 after threshold
+Rate limiting.
+19.1 Metrics
+Diagnostic family accuracy and macro-F1 across fault categories.
+False positive rate on healthy scenario.
+Inconclusive rate.
+SLA boundary error against repeated ground-truth sweeps.
+Median number of experiments and wall-clock run time.
+LLM calls per successful investigation.
+Evidence citation validity rate (all referenced evidence IDs exist).
+Trajectory correctness: planner never requests forbidden operations or exceeds policy.
+19.2 Resume metrics policy
+Do not invent impact numbers
+Only place percentages such as “83% bottleneck classification accuracy” or “reduced investigation time by 60%” on a resume after the benchmark harness produces those measurements from a documented test set.
+20. LoadForge Self-Observability and Runbooks
+20.1 /system page
+Expose a read-only system status page for portfolio credibility and operational debugging. It should show control API health, D1 migration version, last deployment commit, last production smoke, demo runner health, configured model provider status, and active/queued run counts. Do not expose secrets, repository names for private users, or internal token details.
+Example /system display
+LoadForge System StatusControl API          PASSD1 schema            v7Demo runner          PASSGemini demo provider PASSLast smoke           2026-08-26T08:42ZCommit               8a42fc2Active demo runs      0 / 1
+20.2 Operational runbooks
+Incident
+Runbook
+Demo queue stuck
+Inspect GitHub workflow status -> reconcile D1 run -> cancel/mark failed -> restore concurrency lease.
+D1 quota exhausted
+Disable new runs -> keep static site/read-only status -> expire/delete old demo events -> wait for daily reset.
+GitHub API rate/auth failure
+Mark GitHub integration degraded; do not retry tight loop; verify App installation/token permission.
+Gemini quota/provider failure
+Demo reports provider unavailable; authenticated BYOK/local runners remain independent.
+Smoke fails after deploy
+Do not label deployment healthy. Keep last known-good UI if rollback mechanism exists; otherwise surface degraded system state immediately.
+Runner cleanup failure
+Attempt idempotent compose down; include leaked resource identifiers in failure event; GitHub VM still disappears at job end.
+21. Repository Structure
+Target monorepo
+loadforge-ai/├── README.md├── LICENSE├── pnpm-workspace.yaml                 # optional monorepo JS workspace├── Makefile├── .github/│   └── workflows/│       ├── ci.yml│       ├── deploy.yml│       ├── live-investigation.yml│       └── nightly-evaluation.yml│├── web/│   ├── package.json│   ├── vite.config.ts│   ├── wrangler.jsonc│   ├── src/│   │   ├── app/│   │   ├── pages/│   │   ├── components/│   │   ├── api/│   │   └── schemas/│   ├── worker/│   │   ├── index.ts│   │   ├── auth/│   │   ├── routes/│   │   ├── github/│   │   ├── runners/│   │   ├── security/│   │   └── db/│   └── migrations/│├── runner/│   ├── pyproject.toml│   └── loadforge/│       ├── cli.py│       ├── config/│       ├── schemas/│       ├── workflow/│       ├── agents/│       ├── experiments/│       ├── runners/│       ├── telemetry/│       ├── evidence/│       ├── faults/│       ├── policy/│       └── callbacks/│├── lab/│   ├── compose.yml│   ├── api/│   ├── payment/│   ├── postgres/│   ├── redis/│   ├── toxiproxy/│   └── scenarios/│       ├── healthy.yaml│       ├── db_pool.yaml│       ├── db_query.yaml│       ├── cpu.yaml│       ├── payment_latency.yaml│       ├── redis_down.yaml│       ├── retry_storm.yaml│       └── rate_limit.yaml│├── k6/│   ├── templates/│   └── smoke.js│├── examples/│   └── sample-loadforge.yaml│└── tests/    ├── unit/    ├── integration/    ├── contract/    ├── smoke/    └── evaluation/
+21.1 Separation rule
+web/ must be buildable and deployable without importing runner/ code. runner/ must be runnable without Cloudflare-specific packages. Shared schemas are duplicated through generated JSON Schema/OpenAPI contracts or a small language-neutral schema package rather than creating an unmaintainable cross-language runtime dependency.
+22. Implementation Roadmap for the Build Agent
+Milestone
+Build
+Definition of done
+M0 - Skeleton
+Monorepo, CI, D1 local migrations, Worker health endpoint, React shell, Python runner CLI shell.
+/api/health and CI green.
+M1 - Deterministic Demo Lab
+DemoShop Compose, health checks, k6 smoke, telemetry collectors, cleanup. No LLM.
+Local deterministic smoke passes repeatedly.
+M2 - Experiment Engine
+Typed Objective/Experiment schemas, k6 compiler, SLA evaluator, exponential+binary boundary search.
+Runner finds DemoShop boundary without ADK.
+M3 - Evidence Engine
+Normalize Docker/HTTP/Postgres/Redis evidence, evidence IDs, rule features, persisted local run artifacts.
+Known fault produces correct evidence packet.
+M4 - ADK Graph
+ADK 2.0 graph, requirement/planner/hypothesis/report agents, fake-model tests, loop limits.
+End-to-end local investigation returns validated report.
+M5 - Hosted Control Plane
+GitHub authorization, access grants, projects/runs/events/reports in D1, static UI.
+Authenticated project CRUD and live timeline works.
+M6 - Demo GitHub Execution
+workflow_dispatch, GitHub OIDC callback validation, demo Turnstile/cooldown, production smoke.
+Recruiter can run real mystery demo from public site.
+M7 - User GitHub Projects
+GitHub App installs/selected repos, readiness, BYOK secret instructions, user workflow dispatch.
+Approved user runs own Compose repo and gets report.
+M8 - Local Runner
+Device registration, runner token, job lease/poll, capabilities, local BYOK.
+Private/local project works without GitHub compute.
+M9 - Benchmark & Polish
+Hidden fault suite, metrics dashboard, accessibility, docs, system status, retention cleanup.
+Measured evaluation and portfolio-ready release.
+22.1 Build-order invariant
+Do not shortcut M1-M3
+If the project cannot run a deterministic test, calculate the SLA boundary, normalize evidence, and clean up correctly without an LLM, adding more agents will make it harder to debug rather than more impressive.
+23. Release Acceptance Criteria
+Area
+Release gate
+Live deployment
+Public workers.dev URL loads UI; API health and D1 migrations are healthy.
+Recruiter demo
+Unauthenticated visitor passes Turnstile, starts a bounded real run, sees timeline and final hidden-fault comparison.
+Access control
+Unapproved GitHub users can sign in but cannot create user projects/runs.
+GitHub project
+Approved user can install App on selected repo, pass readiness, dispatch project workflow, receive result.
+BYOK
+User model key remains in their GitHub secret/local runner; platform database has no copy.
+Local runner
+Registered runner can lease/execute a job and can be revoked.
+Preflight
+Broken Compose/health/scenario/model/telemetry fails before performance test and reports actionable error.
+Safety
+No public arbitrary URL; strict test limits; LLM cannot produce arbitrary shell execution.
+Evidence
+Every final diagnostic claim cites existing evidence IDs; unsupported category falls back to unknown/inconclusive.
+Bounded loop
+Max experiment, duration and model-call limits are enforced even if planner repeats requests.
+Cleanup
+All containers/toxics/temp workspaces cleaned on success, failure and cancellation.
+CI
+PR CI passes unit/integration/contract/demo smoke with fake model.
+Deployment smoke
+Each main deploy executes end-to-end production smoke and records commit-specific status.
+Evaluation
+Benchmark suite produces diagnostic metrics and false-positive/inconclusive rates.
+Documentation
+README contains quick demo, project onboarding, loadforge.yaml reference, threat model summary and zero-cost caveats.
+24. Known Limitations and Planned Extensions
+Limitation
+Impact
+Mitigation
+Runner-relative capacity
+Single VM load generator and SUT share hardware for demo/GitHub Compose.
+Label boundary as lab-relative; collect runner metrics; local runner can provide stronger hardware.
+Private GitHub Actions cost
+Private repos use the user’s included quota and may cost them after quota.
+Local runner is the strict zero-cloud-cost path.
+LLM free-tier privacy
+Free Gemini tier may use content to improve products.
+BYOK disclosure; later local-model provider; do not send source code by default.
+Deep DB diagnosis
+Missing index/query-plan conclusions need explicit DB telemetry/permissions.
+Use “DB query bottleneck” unless EXPLAIN/query-plan evidence is available.
+Fault injection portability
+Toxiproxy requires traffic routed through the proxy.
+Opt-in project adapter; fully supported in DemoShop.
+Remote service testing
+External load introduces abuse/legal risk.
+Deferred; ownership verification and strict black-box mode required.
+Free tiers can change
+Third-party quotas/pricing are outside LoadForge control.
+Config-driven limits, source appendix, release-time revalidation and local fallback.
+24.1 High-value extensions after v1
+Compare two commits/images under identical experiments and quantify regressions.
+OpenTelemetry trace correlation with service maps and per-span latency deltas.
+Local Ollama/Gemma provider for fully offline reasoning.
+Reusable GitHub workflow release with setup PR automation and signed runner package releases.
+Verified remote black-box targets with well-known/DNS ownership challenge.
+Multiple local runners and capability-based routing.
+Historical regression trends without storing raw telemetry.
+Optional pull-request status/check that blocks a release when a declared SLA regression is measured.
+Appendix A. Example End-to-End Investigation
+A.1 User request
+Project: ecommerce-apiScenario: checkoutObjective: find maximum sustainable throughputSLA: p95 < 400 ms, error rate < 1%Maximum RPS: 300
+A.2 Timeline
+00:00  QUEUED00:04  PROVISIONING - Compose build started00:27  PREFLIGHT - API, Postgres, Redis, k6 healthy00:36  BASELINE - 10 RPS, p95 102 ms, PASS01:04  BOUNDARY - 40 RPS, p95 128 ms, PASS01:32  BOUNDARY - 80 RPS, p95 151 ms, PASS02:01  BOUNDARY - 160 RPS, p95 268 ms, PASS02:30  BOUNDARY - 300 RPS, p95 1250 ms, errors 6.0%, FAIL03:00  BOUNDARY - 230 RPS, p95 690 ms, FAIL03:30  BOUNDARY - 195 RPS, p95 352 ms, PASS03:34  DIAGNOSING - evidence packet built03:39  H1 db_connection_saturation, H2 downstream_latency03:41  VALIDATING - repeat fixed load + allowed DB-pool knob (DemoShop only)04:18  p95 702 -> 319 ms after pool change; H1 supported04:24  REPORTING04:31  CLEANUP04:36  COMPLETE
+A.3 Final report shape
+Report field
+Example content
+Reliability boundary
+Approximately 195-220 RPS in this lab under the stated SLA.
+Primary observation
+Latency and errors rise sharply above the passing bracket.
+Supported hypothesis
+Database connection saturation.
+Evidence
+DB connections at configured maximum; DB wait time rose; API CPU remained below saturation; Redis latency remained stable.
+Validation
+Controlled pool-size change at fixed load reduced p95 substantially in the ephemeral lab.
+Confidence
+High, calculated from evidence support + validation experiment; exact score implementation-specific.
+Remediation
+Review pool sizing versus DB capacity, connection lifecycle and request concurrency; confirm against production-like DB constraints before changing production.
+Caveat
+Result is lab-relative and not a production capacity guarantee.
+Appendix B. Core Typed Schemas
+B.1 ObjectiveSpec
+class ObjectiveSpec(BaseModel):    scenario_id: str    objective: Literal["find_boundary", "validate_sla", "spike_resilience"]    p95_ms: int = Field(gt=0, le=60_000)    max_error_rate: float = Field(ge=0, le=1)    max_rps: int = Field(gt=0)    notes: str | None = Field(default=None, max_length=1000)
+B.2 ExperimentSpec
+class ExperimentSpec(BaseModel):    kind: Literal["load", "fault", "validation"]    executor: Literal["constant_arrival_rate", "ramping_arrival_rate"]    target_rps: int    duration_seconds: int    scenario_id: str    fault: FaultSpec | None = None    mutation: MutationSpec | None = None
+B.3 HypothesisProposal
+class HypothesisProposal(BaseModel):    category: HypothesisCategory    supporting_evidence_ids: list[str]    contradicting_evidence_ids: list[str] = []    rationale: str = Field(max_length=1500)# confidence is calculated after validation; do not trust a model-provided score
+B.4 RunResult
+class RunResult(BaseModel):    run_id: str    status: Literal["COMPLETE", "INCONCLUSIVE", "FAILED", "CANCELLED"]    boundary: BoundaryEstimate | None    experiments: list[ExperimentSummary]    hypotheses: list[ValidatedHypothesis]    report_markdown: str    engine_version: str    commit_sha: str | None
+Appendix C. Environment Variables and Secrets
+Location
+Name
+Purpose
+Worker secret
+GITHUB_APP_CLIENT_ID
+GitHub user authorization/client ID.
+Worker secret
+GITHUB_APP_CLIENT_SECRET
+Authorization code exchange if required by chosen flow.
+Worker secret
+GITHUB_APP_PRIVATE_KEY
+Installation JWT signing; encrypted Worker secret.
+Worker secret
+SESSION_HMAC_SECRET
+Hash/sign session-related values if used.
+Worker secret
+TURNSTILE_SECRET
+Server-side demo verification.
+Worker config
+ACCESS_MODE
+invite_only initially.
+Worker config
+DEMO_REPOSITORY
+Public demo repository identifier.
+Worker config
+MAX_GLOBAL_DEMO_RUNS
+1 initially.
+Worker config
+DEMO_COOLDOWN_MINUTES
+15 initially.
+Demo GitHub secret
+GEMINI_API_KEY
+Owner free-tier model key for recruiter demo only.
+User GitHub secret
+GEMINI_API_KEY
+User-managed key in their repository/environment.
+Runner local secret
+LOADFORGE_RUNNER_TOKEN
+Random token issued after device approval; store locally only.
+Runner local secret
+GEMINI_API_KEY
+Optional user BYOK if Gemini provider chosen.
+Runner config
+LOADFORGE_CONTROL_URL
+Hosted Worker origin.
+Runner config
+LOADFORGE_MODEL
+Configured free-tier model ID; not hardcoded in agent code.
+Secret rule
+No secret in this appendix belongs in source control. Provide .env.example files with empty placeholders and setup documentation only.
+Appendix D. Primary Platform References
+These references validate time-sensitive platform assumptions used by the architecture. Recheck them before deployment because free-tier limits and product capabilities can change.
+[S1] Google ADK 2.0 documentation - GA and graph workflow runtime: https://github.com/google/adk-docs/blob/main/docs/2.0/index.md
+[S2] GitHub-hosted runners - public repository specs/free standard runners: https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job
+[S3] GitHub Actions billing and usage - private repository quota behavior: https://docs.github.com/en/actions/concepts/billing-and-usage
+[S4] Cloudflare Workers limits and static asset billing: https://developers.cloudflare.com/workers/platform/limits/
+[S5] Cloudflare D1 pricing and limits: https://developers.cloudflare.com/d1/platform/pricing/
+[S6] Gemini Developer API pricing/free tier: https://ai.google.dev/gemini-api/docs/pricing
+[S7] Cloudflare Turnstile plans: https://developers.cloudflare.com/turnstile/plans/
+[S8] GitHub REST API - create workflow dispatch event: https://docs.github.com/en/rest/actions/workflows
+[S9] GitHub App installation on selected repositories: https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party
+[S10] GitHub Actions OIDC reference: https://docs.github.com/en/actions/reference/security/oidc
+[S11] Grafana k6 - local test execution: https://grafana.com/docs/k6/latest/get-started/running-k6/
+[S12] Shopify Toxiproxy README and toxics: https://github.com/Shopify/toxiproxy/blob/main/README.md
+[S13] OpenTelemetry Collector Docker installation: https://opentelemetry.io/docs/collector/install/docker/
+Appendix E. Implementation Agent Checklist
+Area
+MUST verify before marking build complete
+Architecture
+Keep control plane and execution plane separate.
+Architecture
+Use one RunnerSpec/event/result contract across demo, GitHub and local modes.
+Agents
+Use ADK 2.x graph APIs; do not copy legacy Workflow edge examples from ADK 1.x.
+Agents
+Restrict LLM nodes to interpretation/strategy/explanation; all execution and metric calculations are deterministic.
+Security
+Never run model-provided shell commands or arbitrary telemetry commands.
+Security
+Do not store user app secrets or model API keys in D1.
+Security
+Validate GitHub OIDC on callbacks; token hashes for local runners.
+Safety
+Public demo target is fixed; remote arbitrary target disabled.
+Experiments
+Compile k6 from typed ExperimentSpec; enforce RPS/VU/time bounds.
+Diagnostics
+Evidence IDs are mandatory; confidence is validated/calculated after model proposal.
+Operations
+Every run has finally/cleanup and terminal state.
+CI
+Mock LLM in normal CI; use a tiny explicit live-provider smoke only in controlled workflow.
+Deployment
+A release is not healthy until production end-to-end smoke records PASS for that commit.
+Cost
+No automatic paid fallback. Keep free-tier assumptions configurable and visible.
+Docs
+Document limitations: lab-relative capacity, optional telemetry, BYOK privacy, private GitHub quota.
+Final build target
+A recruiter can open the public URL and run a real bounded mystery-fault investigation. An approved developer can sign in, connect a selected GitHub repository or registered local runner, pass preflight, run an evidence-backed reliability investigation, and retrieve a reproducible report - without LoadForge requiring paid infrastructure.

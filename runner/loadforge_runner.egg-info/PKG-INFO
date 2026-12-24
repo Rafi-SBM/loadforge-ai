@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: loadforge-runner
+Version: 0.1.0
+Requires-Python: >=3.12
+Requires-Dist: pydantic==2.13.4
+Requires-Dist: pyyaml==6.0.3
+Requires-Dist: httpx==0.28.1
+Provides-Extra: adk
+Requires-Dist: google-adk==2.7.1; extra == "adk"

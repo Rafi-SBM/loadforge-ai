@@ -1,0 +1,2 @@
+scenario: payment_latency
+fault: Toxiproxy payment latency

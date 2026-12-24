@@ -1,0 +1,2 @@
+scenario: db_query
+fault: deterministic slow query fixture

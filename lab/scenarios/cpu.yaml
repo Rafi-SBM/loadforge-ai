@@ -1,0 +1,2 @@
+scenario: cpu
+fault: CPU-heavy checkout branch

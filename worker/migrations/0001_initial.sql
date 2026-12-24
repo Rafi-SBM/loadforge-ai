@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, github_user_id TEXT UNIQUE, login TEXT NOT NULL, avatar_url TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS access_grants (user_id TEXT PRIMARY KEY, status TEXT NOT NULL, expires_at TEXT);
+CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, repo_json TEXT, runner_id TEXT);
+CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, requested_by TEXT, mode TEXT NOT NULL, status TEXT NOT NULL, objective_json TEXT NOT NULL, limits_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS run_events (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(run_id,seq));
+CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, sequence INTEGER NOT NULL, spec_json TEXT NOT NULL, summary_json TEXT NOT NULL, sla_pass INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hypotheses (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, category TEXT NOT NULL, status TEXT NOT NULL, confidence REAL NOT NULL, evidence_ids_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reports (run_id TEXT PRIMARY KEY, summary_json TEXT NOT NULL, markdown TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS system_smokes (id TEXT PRIMARY KEY, commit_sha TEXT NOT NULL, status TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS device_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS github_installations (id TEXT PRIMARY KEY, owner_login TEXT NOT NULL, installation_id TEXT UNIQUE NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS project_members (project_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(project_id,user_id));
+CREATE TABLE IF NOT EXISTS runners (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL, status TEXT NOT NULL, capabilities_json TEXT NOT NULL, last_seen_at TEXT);

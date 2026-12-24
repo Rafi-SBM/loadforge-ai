@@ -1,0 +1,5 @@
+{
+  "cart_id": "fixture-cart",
+  "payment_method": "test",
+  "items": [{"sku": "demo-widget", "quantity": 1}]
+}

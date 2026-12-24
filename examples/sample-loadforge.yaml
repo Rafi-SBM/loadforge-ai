@@ -1,0 +1,19 @@
+version: 1
+service:
+  name: ecommerce-api
+  compose_file: docker-compose.yml
+  target_service: api
+  base_url: http://api:8000
+  health_path: /health
+  startup_timeout_seconds: 60
+scenarios:
+  checkout:
+    method: POST
+    path: /checkout
+    body_fixture: fixtures/checkout.json
+    expected_status: [200, 201]
+sla_defaults: {p95_ms: 400, max_error_rate: 0.01}
+limits: {max_rps: 300, max_vus: 100, max_run_seconds: 900}
+telemetry: {docker: true, postgres: {enabled: true, service: postgres}, redis: {enabled: true, service: redis}, otel: {enabled: false}}
+faults: {enabled: false, dependencies: []}
+mutations: {enabled: false, allowed_knobs: []}

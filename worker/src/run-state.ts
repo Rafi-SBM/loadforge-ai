@@ -1,0 +1,4 @@
+import type { RunStatus } from './contracts';
+const transitions:Record<RunStatus,RunStatus[]>={QUEUED:['PROVISIONING','FAILED','CANCELLED'],PROVISIONING:['PREFLIGHT','FAILED','CANCELLED'],PREFLIGHT:['BASELINE','FAILED','CANCELLED'],BASELINE:['BOUNDARY_DISCOVERY','FAILED','CANCELLED'],BOUNDARY_DISCOVERY:['DIAGNOSING','FAILED','CANCELLED'],DIAGNOSING:['VALIDATING_HYPOTHESIS','REPORTING','FAILED','CANCELLED'],VALIDATING_HYPOTHESIS:['VALIDATING_HYPOTHESIS','REPORTING','FAILED','CANCELLED'],REPORTING:['CLEANUP','FAILED'],CLEANUP:['COMPLETE','INCONCLUSIVE','FAILED'],COMPLETE:[],INCONCLUSIVE:[],FAILED:[],CANCELLED:[]};
+export function canTransition(from:RunStatus,to:RunStatus){ return transitions[from].includes(to); }
+export function assertTransition(from:RunStatus,to:RunStatus){ if(!canTransition(from,to)) throw new Error(`invalid run transition ${from} -> ${to}`); }

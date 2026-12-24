@@ -1,0 +1,75 @@
+name: Deploy control plane
+on:
+  push: {branches: [main]}
+permissions: {contents: read}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: npm ci --prefix web
+      - run: npm ci --prefix worker
+      - run: npm run build --prefix web
+        env:
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      - name: Validate deployment variables
+        run: |
+          set -euo pipefail
+          test -n "${{ vars.LOADFORGE_HEALTH_URL }}"
+          test -n "${{ vars.DEMO_REPOSITORY }}"
+          test -n "${{ vars.DEMO_REPOSITORY_ID }}"
+          if grep -q '"database_id"[[:space:]]*:[[:space:]]*"replace-me"' worker/wrangler.jsonc; then
+            echo 'Configure the production D1 database_id in worker/wrangler.jsonc'
+            exit 1
+          fi
+      - name: Apply D1 migrations
+        run: npm run migrate:remote --prefix worker
+        env: {CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}'}
+      - name: Deploy Worker and static assets
+        run: |
+          npm run deploy --prefix worker -- \
+            --var VERSION:${GITHUB_SHA} \
+            --var LAST_DEPLOYMENT_COMMIT:${GITHUB_SHA} \
+            --var DEMO_REPOSITORY:${{ vars.DEMO_REPOSITORY }} \
+            --var DEMO_REPOSITORY_ID:${{ vars.DEMO_REPOSITORY_ID }} \
+            --var DEMO_WORKFLOW:live-investigation.yml
+        env: {CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}'}
+      - name: Production health smoke
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --retry 5 --retry-delay 3 "${{ vars.LOADFORGE_HEALTH_URL }}/api/health" \
+            | jq -e --arg commit "$GITHUB_SHA" '.ok == true and .version == $commit'
+      - name: Production end-to-end demo smoke
+        id: demo_smoke
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body -X POST "${{ vars.LOADFORGE_HEALTH_URL }}/api/demo/runs" \
+            -H "authorization: Bearer $SYSTEM_SMOKE_TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"objective":"find_boundary","scenario":"hidden"}')"
+          run_id="$(printf '%s' "$response" | jq -r '.id')"
+          test -n "$run_id" && test "$run_id" != "null"
+          for attempt in $(seq 1 60); do
+            status="$(curl --fail-with-body "${{ vars.LOADFORGE_HEALTH_URL }}/api/runs/$run_id" | jq -r '.run.status')"
+            case "$status" in
+              COMPLETE|INCONCLUSIVE|FAILED|CANCELLED) break ;;
+              *) sleep 5 ;;
+            esac
+          done
+          test "$status" = "COMPLETE"
+          curl --fail-with-body "${{ vars.LOADFORGE_HEALTH_URL }}/api/runs/$run_id/report" | jq -e '.markdown | length > 0'
+          echo "status=PASS" >> "$GITHUB_OUTPUT"
+        env:
+          SYSTEM_SMOKE_TOKEN: ${{ secrets.SYSTEM_SMOKE_TOKEN }}
+      - name: Record production system smoke
+        if: always()
+        run: |
+          status="${{ steps.demo_smoke.outputs.status || 'FAIL' }}"
+          curl --fail-with-body -X POST "${{ vars.LOADFORGE_HEALTH_URL }}/api/internal/system-smokes" \
+            -H "authorization: Bearer $SYSTEM_SMOKE_TOKEN" \
+            -H 'content-type: application/json' \
+            -d "{\"commit_sha\":\"${GITHUB_SHA}\",\"status\":\"$status\",\"details\":{\"health\":\"PASS\",\"demo\":\"$status\"}}"
+        env:
+          SYSTEM_SMOKE_TOKEN: ${{ secrets.SYSTEM_SMOKE_TOKEN }}

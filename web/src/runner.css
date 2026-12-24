@@ -1,0 +1,93 @@
+.runner-hero {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin-top: 36px;
+  max-width: 800px;
+}
+
+.runner-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(232, 128, 82, 0.12);
+  border: 1px solid rgba(232, 128, 82, 0.25);
+  color: var(--orange);
+  flex: none;
+}
+
+.runner-hero h2 {
+  font: 600 20px var(--font-display);
+  margin: 6px 0 0;
+  color: var(--cream);
+}
+
+.runner-hero p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 600px;
+}
+
+.command-panel {
+  margin-top: 14px;
+  max-width: 800px;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(14, 18, 16, 0.9);
+  border: 1px solid rgba(50, 66, 58, 0.9);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  color: #c8e0ce;
+}
+
+.command code {
+  font: 12px var(--font-mono);
+  overflow: auto;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.command button {
+  border: 0;
+  background: none;
+  color: var(--orange);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: 4px;
+}
+
+.command button:hover {
+  filter: brightness(1.2);
+  background: rgba(232, 128, 82, 0.1);
+}
+
+.command-panel ol {
+  padding-left: 20px;
+  color: #8c9d94;
+  font-size: 13px;
+  line-height: 2;
+  margin: 12px 0;
+}
+
+.command-panel code {
+  color: var(--orange);
+  font: 12px var(--font-mono);
+}
+
+.runner-foot {
+  display: flex;
+  justify-content: space-between;
+  max-width: 800px;
+  margin-top: 20px;
+  color: var(--muted);
+  font: 10px var(--font-mono);
+}
