@@ -5,6 +5,9 @@ permissions: {contents: read}
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Skips cleanly until Cloudflare deployment is configured. Set the repo variable
+    # LOADFORGE_HEALTH_URL (plus the CLOUDFLARE_* / SYSTEM_SMOKE_TOKEN secrets) to enable.
+    if: ${{ vars.LOADFORGE_HEALTH_URL != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

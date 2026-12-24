@@ -16,7 +16,9 @@ jobs:
       - run: ruff check runner tests
       - run: ruff format --check runner tests
       - name: Python dependency audit
-        run: pip-audit --strict
+        # CVE-2026-114603 / CVE-2026-126360 are in opentelemetry-api, which the optional
+        # google-adk==2.7.1 adapter pins to <=1.42.1. Accepted until google-adk relaxes the cap.
+        run: pip-audit --strict --ignore-vuln CVE-2026-114603 --ignore-vuln CVE-2026-126360
       - name: Secret pattern scan
         run: |
           if git grep -nE '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,})' -- . ':!*.lock'; then
