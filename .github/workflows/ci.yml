@@ -26,7 +26,7 @@ jobs:
             exit 1
           fi
       - uses: actions/setup-node@v4
-        with: {node-version: 20}
+        with: {node-version: 22}
       - run: npm ci --prefix web
       - run: npm run lint --prefix web
       - run: npm test --prefix web
