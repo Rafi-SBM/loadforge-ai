@@ -19,6 +19,9 @@
   "vars": {
     "ACCESS_MODE": "invite_only",
     "DEMO_MODE": "enabled",
+    "DEMO_REPOSITORY": "Rafi-SBM/loadforge-ai",
+    "DEMO_REPOSITORY_ID": "1509595032",
+    "DEMO_WORKFLOW": "live-investigation.yml",
     "MAX_GLOBAL_DEMO_RUNS": "1",
     "MAX_DAILY_DEMO_RUNS": "10",
     "MAX_USER_DAILY_RUNS": "20",
