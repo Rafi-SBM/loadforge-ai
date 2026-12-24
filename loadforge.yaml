@@ -8,6 +8,7 @@ service:
   startup_timeout_seconds: 60
 scenarios:
   checkout: {method: POST, path: /checkout, body_fixture: lab/scenarios/checkout.json, expected_status: [200, 201]}
+  db_pool: {method: POST, path: /checkout, body_fixture: lab/scenarios/checkout.json, expected_status: [200, 201]}
 sla_defaults: {p95_ms: 400, max_error_rate: 0.01}
 limits: {max_rps: 300, max_vus: 100, max_run_seconds: 480}
 telemetry: {docker: true, postgres: {enabled: true, service: postgres}, redis: {enabled: true, service: redis}, otel: {enabled: false}}
