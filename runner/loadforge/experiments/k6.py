@@ -17,7 +17,9 @@ def run_k6(
     timeout: int | None = None,
     should_cancel=None,
 ) -> dict:
-    script = compile_k6(spec, workspace=cwd).replace("http://target", base_url.rstrip("/"))
+    script = compile_k6(spec, workspace=cwd).replace(
+        "http://target", base_url.rstrip("/")
+    )
     with tempfile.TemporaryDirectory(prefix="loadforge-k6-") as directory:
         script_path = Path(directory) / "script.js"
         summary_path = Path(directory) / "summary.json"

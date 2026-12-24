@@ -1,7 +1,9 @@
-import json
+import logging
 import os
 from dataclasses import dataclass
 from typing import Protocol
+
+logger = logging.getLogger(__name__)
 
 from ..evidence import classify_evidence, validate_hypothesis
 from ..schemas import (
@@ -19,7 +21,9 @@ class ModelAdapter(Protocol):
 
 
 class DeterministicModel:
-    def propose_hypothesis(self, objective: ObjectiveSpec, packet: EvidencePacket) -> HypothesisProposal:
+    def propose_hypothesis(
+        self, objective: ObjectiveSpec, packet: EvidencePacket
+    ) -> HypothesisProposal:
         features = classify_evidence(packet)
         priority = [
             "db_connection_saturation",
@@ -54,7 +58,9 @@ class GeminiModelAdapter:
 
     def __init__(self, model: str | None = None, api_key: str | None = None):
         self.model = model or os.getenv("LOADFORGE_MODEL", "gemini-2.5-flash")
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        self.api_key = (
+            api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        )
         self._fallback = DeterministicModel()
 
     def propose_hypothesis(
@@ -62,6 +68,7 @@ class GeminiModelAdapter:
     ) -> HypothesisProposal:
         try:
             from google import genai
+
             client_kwargs = {"api_key": self.api_key} if self.api_key else {}
             client = genai.Client(**client_kwargs)
             prompt = (
@@ -82,14 +89,21 @@ class GeminiModelAdapter:
                 text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             if text:
                 return HypothesisProposal.model_validate_json(text)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - fall back to deterministic model on any provider/network error
+            logger.debug(
+                "Gemini hypothesis generation failed, using deterministic fallback: %s",
+                exc,
+            )
         return self._fallback.propose_hypothesis(objective, packet)
 
 
 def get_model_adapter() -> ModelAdapter:
     """Return the configured model adapter: Gemini if model/key is present, else Deterministic."""
-    if os.getenv("LOADFORGE_MODEL") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
+    if (
+        os.getenv("LOADFORGE_MODEL")
+        or os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
+    ):
         return GeminiModelAdapter()
     return DeterministicModel()
 
@@ -110,4 +124,3 @@ class InvestigationGraph:
             self.model.propose_hypothesis(objective, packet)
         )
         return validate_hypothesis(proposal, packet)
-

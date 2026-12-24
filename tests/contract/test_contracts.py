@@ -58,5 +58,3 @@ limits:
     assert "/api/orders" in script
     assert "rate: 50" in script
     assert '{"item":"book","qty":1}' in script
-
-

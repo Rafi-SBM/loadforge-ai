@@ -80,4 +80,3 @@ def test_gemini_model_adapter_fallback_on_missing_or_failed_provider(monkeypatch
     monkeypatch.setenv("LOADFORGE_MODEL", "gemini-2.5-flash")
     configured_adapter = get_model_adapter()
     assert isinstance(configured_adapter, GeminiModelAdapter)
-

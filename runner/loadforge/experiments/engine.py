@@ -1,7 +1,7 @@
 from typing import Literal
 
 from .. import ENGINE_VERSION
-from ..agents import DeterministicModel, InvestigationGraph, get_model_adapter
+from ..agents import InvestigationGraph, get_model_adapter
 from ..policy import validate_experiment, validate_mutation
 from ..schemas.core import *
 from ..telemetry import evidence_packet

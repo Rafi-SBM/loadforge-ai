@@ -49,6 +49,7 @@ def compile_k6(spec: ExperimentSpec, workspace: str | Path | None = None) -> str
         config_file = root / "loadforge.yaml"
         if config_file.exists():
             from ..config import load_config
+
             cfg = load_config(config_file)
             if spec.scenario_id in cfg.scenarios:
                 sc = cfg.scenarios[spec.scenario_id]
@@ -73,4 +74,3 @@ def compile_k6(spec: ExperimentSpec, workspace: str | Path | None = None) -> str
 export const options = {{ scenarios: {{ loadforge: {{ executor: '{spec.executor.replace("_", "-")}', rate: {spec.target_rps}, timeUnit: '1s', duration: '{spec.duration_seconds}s', preAllocatedVUs: 10, maxVUs: 100 }} }} }};
 export default function () {{ http.request('{method}', 'http://target{path}', {payload!r}, {{ headers: {{ 'Content-Type': 'application/json' }} }}); }}
 """
-
