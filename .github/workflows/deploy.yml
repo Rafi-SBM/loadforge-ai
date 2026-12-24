@@ -43,8 +43,17 @@ jobs:
       - name: Production health smoke
         run: |
           set -euo pipefail
-          curl --fail-with-body --retry 5 --retry-delay 3 "${{ vars.LOADFORGE_HEALTH_URL }}/api/health" \
-            | jq -e --arg commit "$GITHUB_SHA" '.ok == true and .version == $commit'
+          for attempt in $(seq 1 20); do
+            body="$(curl -fsS "${{ vars.LOADFORGE_HEALTH_URL }}/api/health" || true)"
+            if printf '%s' "$body" | jq -e --arg commit "$GITHUB_SHA" '.ok == true and .version == $commit' >/dev/null 2>&1; then
+              echo "health OK: $body"
+              exit 0
+            fi
+            echo "waiting for deployment to propagate (attempt $attempt): $body"
+            sleep 5
+          done
+          echo "health smoke failed: version did not match $GITHUB_SHA"
+          exit 1
       - name: Production end-to-end demo smoke
         id: demo_smoke
         run: |
