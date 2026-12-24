@@ -1,6 +1,7 @@
 name: Deploy control plane
 on:
   push: {branches: [main]}
+  workflow_dispatch:
 permissions: {contents: read}
 jobs:
   deploy:
