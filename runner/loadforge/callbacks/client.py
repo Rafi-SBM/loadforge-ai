@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import httpx
 
@@ -50,4 +51,10 @@ class CallbackClient:
                     raise RunCancelled("run cancelled by control plane")
             except ValueError:
                 pass
+        if response.status_code >= 400:
+            print(
+                f"[loadforge] control-plane callback rejected "
+                f"({response.status_code}): {response.text}",
+                file=sys.stderr,
+            )
         response.raise_for_status()
