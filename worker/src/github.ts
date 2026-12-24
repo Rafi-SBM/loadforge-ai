@@ -36,7 +36,7 @@ export async function verifyGitHubOidc(
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("malformed OIDC token");
   const header = decode(parts[0]) as { kid: string; alg: string };
-  if (header.alg !== "ES256" || !header.kid)
+  if (header.alg !== "RS256" || !header.kid)
     throw new Error("OIDC algorithm or key ID mismatch");
   const claims = decode(parts[1]) as OidcClaims;
   if (claims.iss !== "https://token.actions.githubusercontent.com")
@@ -79,13 +79,13 @@ export async function verifyGitHubOidc(
   const cryptoKey = await crypto.subtle.importKey(
     "jwk",
     key as JsonWebKey,
-    { name: "ECDSA", namedCurve: "P-256" },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["verify"],
   );
   const signature = b64(parts[2]);
   const valid = await crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
+    { name: "RSASSA-PKCS1-v1_5" },
     cryptoKey,
     signature,
     new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
